@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import requests
+import time
 import altair as alt
 
 # 🔹 Streamlit Page Setup
@@ -8,34 +9,25 @@ st.set_page_config(page_title="NSE Option Chain OI Dashboard",
                    layout="wide",
                    page_icon="📊")
 
-st.title("📊 NIFTY Option Chain – CE & PE OI Summary")
+st.title("📊 NIFTY Option Chain – CE & PE OI Summary (Mirror API)")
 
-# 🔹 Fetch NSE Option Chain data
+# 🔹 Fetch data from the mirror API (nseapi.xyz)
 @st.cache_data(ttl=60)
 def get_option_data(symbol="NIFTY"):
-    url = f"https://www.nseindia.com/api/option-chain-indices?symbol={symbol}"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                      "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Referer": "https://www.nseindia.com/option-chain",
-    }
+    url = f"https://nseapi.xyz/api/option-chain-indices?symbol={symbol}"
+    try:
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        data = response.json()
+        return data
+    except Exception as e:
+        raise RuntimeError(f"Failed to fetch NSE mirror data: {e}")
 
-    session = requests.Session()
-    session.get("https://www.nseindia.com", headers=headers, timeout=10)
-    response = session.get(url, headers=headers, timeout=10)
-
-    if response.status_code != 200 or not response.text.strip().startswith("{"):
-        raise ValueError(f"Invalid response ({response.status_code}) — possibly blocked by NSE")
-
-    return response.json()
-
-
+# 🔹 Get data
 try:
     data = get_option_data()
 except Exception as e:
-    st.error(f"⚠️ Failed to fetch NSE data: {e}")
+    st.error(f"⚠️ {e}")
     st.stop()
 
 # 🔹 Parse CE & PE data
@@ -55,19 +47,20 @@ for item in data["records"]["data"]:
 
 df = pd.DataFrame(records).sort_values("Strike Price").reset_index(drop=True)
 
-# 🔹 Metrics
+# 🔹 Metrics summary
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("Total CE OI", f"{df['CE OI'].sum():,}")
 col2.metric("Total CE OI Change", f"{df['CE OI Change'].sum():,}")
 col3.metric("Total PE OI", f"{df['PE OI'].sum():,}")
 col4.metric("Total PE OI Change", f"{df['PE OI Change'].sum():,}")
 
-# 🔹 Chart
+# 🔹 Chart: CE vs PE OI
 st.subheader("📈 Open Interest Comparison by Strike")
 chart_df = df.melt(id_vars="Strike Price",
                    value_vars=["CE OI", "PE OI"],
                    var_name="Type",
                    value_name="OI")
+
 chart = (
     alt.Chart(chart_df)
     .mark_bar()
@@ -79,12 +72,14 @@ chart = (
     )
     .properties(height=400)
 )
+
 st.altair_chart(chart, use_container_width=True)
 
-# 🔹 Table
+# 🔹 Detailed table
 st.subheader("🔹 Detailed Option Data")
 st.dataframe(df.style.highlight_max(axis=0, color="lightgreen"))
 
-# 🔹 Auto-refresh
-st.experimental_singleton.clear()  # ensure data refresh works every 60s
-st.markdown("⏳ **Data auto-refreshes every 60 seconds** — please refresh manually if needed.")
+# 🔹 Auto-refresh every 60s
+st.info("Auto-refreshing every 60 seconds...")
+time.sleep(60)
+st.experimental_rerun()
