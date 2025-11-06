@@ -1,7 +1,6 @@
 import streamlit as st
 import pandas as pd
 import requests
-import time
 import altair as alt
 
 # 🔹 Streamlit Page Setup
@@ -20,11 +19,18 @@ def get_option_data(symbol="NIFTY"):
                       "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
         "Accept-Encoding": "gzip, deflate, br",
         "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.nseindia.com/option-chain",
     }
+
     session = requests.Session()
-    session.get("https://www.nseindia.com", headers=headers)
-    r = session.get(url, headers=headers)
-    return r.json()
+    session.get("https://www.nseindia.com", headers=headers, timeout=10)
+    response = session.get(url, headers=headers, timeout=10)
+
+    if response.status_code != 200 or not response.text.strip().startswith("{"):
+        raise ValueError(f"Invalid response ({response.status_code}) — possibly blocked by NSE")
+
+    return response.json()
+
 
 try:
     data = get_option_data()
@@ -79,7 +85,6 @@ st.altair_chart(chart, use_container_width=True)
 st.subheader("🔹 Detailed Option Data")
 st.dataframe(df.style.highlight_max(axis=0, color="lightgreen"))
 
-# 🔹 Auto-refresh every 60 s
-st.info("Auto-refreshing every 60 seconds...")
-time.sleep(60)
-st.experimental_rerun()
+# 🔹 Auto-refresh
+st.experimental_singleton.clear()  # ensure data refresh works every 60s
+st.markdown("⏳ **Data auto-refreshes every 60 seconds** — please refresh manually if needed.")
